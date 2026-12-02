@@ -1,7 +1,7 @@
 use axum::{routing::get, Json, Router, extract::State, http::StatusCode};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use std::net::SocketAddr;
 use tower_http::cors::{Any, CorsLayer};
 
@@ -76,44 +76,61 @@ async fn create_ride(
         .unwrap_or(rust_decimal::Decimal::ZERO);
     let dist = p.distance_km.and_then(|v| rust_decimal::Decimal::from_f64_retain(v));
 
-    let row = sqlx::query!(
+    let row = sqlx::query(
         r#"INSERT INTO rides (passenger_id, pickup_text, dropoff_text, proposed_price, distance_km, duration_min, status)
            VALUES ($1, $2, $3, $4, $5, $6, 'requested')
-           RETURNING id, pickup_text, dropoff_text, proposed_price, status"#,
-        pid,
-        p.pickup_text,
-        p.dropoff_text,
-        price,
-        dist,
-        p.duration_min
-    )
-    .fetch_one(&state.db)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+           RETURNING id, pickup_text, dropoff_text, proposed_price, status"#)
+        .bind(pid)
+        .bind(p.pickup_text)
+        .bind(p.dropoff_text)
+        .bind(price)
+        .bind(dist)
+        .bind(p.duration_min)
+        .fetch_one(&state.db).await;
 
-    Ok((StatusCode::CREATED, Json(json!({
-        "id": row.id.to_string(),
-        "pickup_text": row.pickup_text,
-        "dropoff_text": row.dropoff_text,
-        "proposed_price": row.proposed_price,
-        "status": row.status
-    }))))
+    match row {
+        Ok(r) => {
+            let id: uuid::Uuid = r.get("id");
+            let pickup: String = r.get("pickup_text");
+            let dropoff: String = r.get("dropoff_text");
+            let proposed: rust_decimal::Decimal = r.get("proposed_price");
+            let status: String = r.get("status");
+            Ok((StatusCode::CREATED, Json(json!({
+                "id": id.to_string(),
+                "pickup_text": pickup,
+                "dropoff_text": dropoff,
+                "proposed_price": proposed.to_string(),
+                "status": status
+            }))))
+        },
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))
+    }
 }
 async fn get_rides(State(state): State<AppState>) -> Json<Value> {
-    let rows = sqlx::query!(
-        "SELECT id, pickup_text, dropoff_text, proposed_price, final_price, status, distance_km, duration_min FROM rides ORDER BY created_at DESC LIMIT 50"
+    let rows = sqlx::query(
+        "SELECT id, pickup_text, dropoff_text, proposed_price, final_price, status, distance_km, duration_min FROM rides ORDER BY created_at DESC"
     ).fetch_all(&state.db).await.unwrap_or_default();
 
-    let rides: Vec<Value> = rows.iter().map(|r| json!({
-        "id": r.id.to_string(),
-        "pickup_text": r.pickup_text,
-        "dropoff_text": r.dropoff_text,
-        "proposed_price": r.proposed_price,
-        "final_price": r.final_price,
-        "status": r.status,
-        "distance_km": r.distance_km,
-        "duration_min": r.duration_min,
-    })).collect();
+    let rides: Vec<Value> = rows.iter().map(|r| {
+        let id: uuid::Uuid = r.get("id");
+        let pickup: String = r.get("pickup_text");
+        let dropoff: String = r.get("dropoff_text");
+        let proposed: rust_decimal::Decimal = r.get("proposed_price");
+        let final_price: Option<rust_decimal::Decimal> = r.try_get("final_price").ok().flatten();
+        let status: String = r.get("status");
+        let distance: Option<rust_decimal::Decimal> = r.try_get("distance_km").ok().flatten();
+        let duration: Option<i32> = r.try_get("duration_min").ok().flatten();
+        json!({
+            "id": id.to_string(),
+            "pickup_text": pickup,
+            "dropoff_text": dropoff,
+            "proposed_price": proposed.to_string(),
+            "final_price": final_price.map(|v| v.to_string()),
+            "status": status,
+            "distance_km": distance.map(|v| v.to_string()),
+            "duration_min": duration,
+        })
+    }).collect();
 
     Json(json!(rides))
 }
