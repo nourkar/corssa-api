@@ -1,4 +1,5 @@
-use axum::{routing::get, Json, Router, extract::State};
+use axum::{routing::get, Json, Router, extract::State, http::StatusCode};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use std::net::SocketAddr;
@@ -6,12 +7,13 @@ use tower_http::cors::{Any, CorsLayer};
 
 #[derive(Clone)]
 struct AppState { db: PgPool }
+
 #[derive(Deserialize)]
 struct CreateRide {
-    passenger_id: Option<String>, // UUID wla null
-    pickup_text: String,          // Hay Hassani
-    dropoff_text: String,         // Marina
-    proposed_price: f64,          // 45
+    passenger_id: Option<String>,
+    pickup_text: String,
+    dropoff_text: String,
+    proposed_price: f64,
     distance_km: Option<f64>,
     duration_min: Option<i32>,
 }
@@ -67,9 +69,12 @@ async fn create_ride(
     State(state): State<AppState>,
     Json(p): Json<CreateRide>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    // passenger_id: ila 3titi UUID ghalet, FK ghadi yrefusih - 7ssen nkhliwh null f test
     let pid: Option<uuid::Uuid> = p.passenger_id
         .and_then(|s| uuid::Uuid::parse_str(&s).ok());
+
+    let price = rust_decimal::Decimal::from_f64_retain(p.proposed_price)
+        .unwrap_or(rust_decimal::Decimal::ZERO);
+    let dist = p.distance_km.and_then(|v| rust_decimal::Decimal::from_f64_retain(v));
 
     let row = sqlx::query!(
         r#"INSERT INTO rides (passenger_id, pickup_text, dropoff_text, proposed_price, distance_km, duration_min, status)
@@ -78,8 +83,8 @@ async fn create_ride(
         pid,
         p.pickup_text,
         p.dropoff_text,
-        p.proposed_price,
-        p.distance_km,
+        price,
+        dist,
         p.duration_min
     )
     .fetch_one(&state.db)
