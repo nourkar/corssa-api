@@ -1,5 +1,5 @@
 use axum::{routing::{get, post}, Router, Json};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::net::SocketAddr;
 use tower_http::cors::{CorsLayer, Any};
 
@@ -16,7 +16,8 @@ async fn main() {
     let port = std::env::var("PORT").unwrap_or("8787".to_string());
     let addr = SocketAddr::from(([0, 0, 0, 0], port.parse().unwrap()));
     println!("CORSSA API listening on {}", addr);
-    axum::Server::bind(&addr).serve(app.into_make_service()).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
+    axum::serve(listener, app).await.unwrap();
 }
 
 async fn health() -> Json<serde_json::Value> {
