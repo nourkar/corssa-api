@@ -6,6 +6,15 @@ use tower_http::cors::{Any, CorsLayer};
 
 #[derive(Clone)]
 struct AppState { db: PgPool }
+#[derive(Deserialize)]
+struct CreateRide {
+    passenger_id: Option<String>, // UUID wla null
+    pickup_text: String,          // Hay Hassani
+    dropoff_text: String,         // Marina
+    proposed_price: f64,          // 45
+    distance_km: Option<f64>,
+    duration_min: Option<i32>,
+}
 
 #[tokio::main]
 async fn main() {
@@ -20,7 +29,7 @@ async fn main() {
         .route("/health", get(health))
         .route("/api/drivers", get(get_drivers))
         .route("/api/vehicles", get(get_vehicles))
-        .route("/api/rides", get(get_rides))
+        .route("/api/rides", get(get_rides).post(create_ride))
         .with_state(state)
         .layer(cors);
 
@@ -54,10 +63,52 @@ async fn get_vehicles(State(s): State<AppState>) -> Json<Value> {
     let v: Vec<Value> = rows.iter().map(|(b,m,c,p,a)| json!({"brand":b,"model":m,"color":c,"plate":p,"is_active":a})).collect();
     Json(json!(v))
 }
-async fn get_rides(State(s): State<AppState>) -> Json<Value> {
-    let rows = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT pickup_text, dropoff_text, status FROM rides ORDER BY created_at DESC LIMIT 20"
-    ).fetch_all(&s.db).await.unwrap_or_default();
-    let r: Vec<Value> = rows.iter().map(|(p,d,st)| json!({"pickup":p,"dropoff":d,"status":st})).collect();
-    Json(json!(r))
+async fn create_ride(
+    State(state): State<AppState>,
+    Json(p): Json<CreateRide>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    // passenger_id: ila 3titi UUID ghalet, FK ghadi yrefusih - 7ssen nkhliwh null f test
+    let pid: Option<uuid::Uuid> = p.passenger_id
+        .and_then(|s| uuid::Uuid::parse_str(&s).ok());
+
+    let row = sqlx::query!(
+        r#"INSERT INTO rides (passenger_id, pickup_text, dropoff_text, proposed_price, distance_km, duration_min, status)
+           VALUES ($1, $2, $3, $4, $5, $6, 'requested')
+           RETURNING id, pickup_text, dropoff_text, proposed_price, status"#,
+        pid,
+        p.pickup_text,
+        p.dropoff_text,
+        p.proposed_price,
+        p.distance_km,
+        p.duration_min
+    )
+    .fetch_one(&state.db)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+
+    Ok((StatusCode::CREATED, Json(json!({
+        "id": row.id.to_string(),
+        "pickup_text": row.pickup_text,
+        "dropoff_text": row.dropoff_text,
+        "proposed_price": row.proposed_price,
+        "status": row.status
+    }))))
+}
+async fn get_rides(State(state): State<AppState>) -> Json<Value> {
+    let rows = sqlx::query!(
+        "SELECT id, pickup_text, dropoff_text, proposed_price, final_price, status, distance_km, duration_min FROM rides ORDER BY created_at DESC LIMIT 50"
+    ).fetch_all(&state.db).await.unwrap_or_default();
+
+    let rides: Vec<Value> = rows.iter().map(|r| json!({
+        "id": r.id.to_string(),
+        "pickup_text": r.pickup_text,
+        "dropoff_text": r.dropoff_text,
+        "proposed_price": r.proposed_price,
+        "final_price": r.final_price,
+        "status": r.status,
+        "distance_km": r.distance_km,
+        "duration_min": r.duration_min,
+    })).collect();
+
+    Json(json!(rides))
 }
