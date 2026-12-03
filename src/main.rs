@@ -14,38 +14,21 @@ async fn main() {
     let db_url = std::env::var("DATABASE_URL").expect("DATABASE_URL missing");
     let db = PgPool::connect(&db_url).await.expect("DB connect failed");
 
-    // Tables
+// Tables - sqlx ma kay9belch multi-commands
     sqlx::query(
-        r#"CREATE TABLE IF NOT EXISTS users (
-            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            phone TEXT UNIQUE NOT NULL,
-            role TEXT NOT NULL,
-            created_at TIMESTAMPTZ DEFAULT NOW()
-        );
-        CREATE TABLE IF NOT EXISTS codes (
-            phone TEXT PRIMARY KEY,
-            code TEXT NOT NULL,
-            created_at TIMESTAMPTZ DEFAULT NOW()
-        );
-        CREATE TABLE IF NOT EXISTS rides (
-            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            passenger_phone TEXT,
-            driver_phone TEXT,
-            from_name TEXT, from_lat DOUBLE PRECISION, from_lng DOUBLE PRECISION,
-            to_name TEXT, to_lat DOUBLE PRECISION, to_lng DOUBLE PRECISION,
-            price_wanted INTEGER,
-            status TEXT DEFAULT 'open',
-            created_at TIMESTAMPTZ DEFAULT NOW()
-        );
-        CREATE TABLE IF NOT EXISTS offers (
-            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            ride_id UUID REFERENCES rides(id),
-            driver_phone TEXT,
-            price INTEGER,
-            lat DOUBLE PRECISION, lng DOUBLE PRECISION,
-            status TEXT DEFAULT 'pending',
-            created_at TIMESTAMPTZ DEFAULT NOW()
-        );"#
+        "CREATE TABLE IF NOT EXISTS users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), phone TEXT UNIQUE NOT NULL, role TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())"
+    ).execute(&db).await.unwrap();
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS codes (phone TEXT PRIMARY KEY, code TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())"
+    ).execute(&db).await.unwrap();
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS rides (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), passenger_phone TEXT, driver_phone TEXT, from_name TEXT, from_lat DOUBLE PRECISION, from_lng DOUBLE PRECISION, to_name TEXT, to_lat DOUBLE PRECISION, to_lng DOUBLE PRECISION, price_wanted INTEGER, status TEXT DEFAULT 'open', created_at TIMESTAMPTZ DEFAULT NOW())"
+    ).execute(&db).await.unwrap();
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS offers (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), ride_id UUID REFERENCES rides(id), driver_phone TEXT, price INTEGER, lat DOUBLE PRECISION, lng DOUBLE PRECISION, status TEXT DEFAULT 'pending', created_at TIMESTAMPTZ DEFAULT NOW())"
     ).execute(&db).await.unwrap();
 
     let state = Arc::new(AppState { db });
