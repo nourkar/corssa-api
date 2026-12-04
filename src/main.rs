@@ -22,10 +22,9 @@ use tower_http::{cors::CorsLayer, services::ServeDir};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr: SocketAddr = env::var("BIND_ADDR")
-        .unwrap_or_else(|_| "127.0.0.1:8787".into())
+        .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()?;
     let demo = env::var("AUTH_MODE").as_deref() == Ok("demo");
-    }
     let provider = if demo {
         None
     } else {
