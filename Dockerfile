@@ -4,5 +4,5 @@ COPY . .
 RUN cargo build --release
 
 FROM debian:bookworm-slim
-COPY --from=builder /app/target/release/corssa-api /app/corssa-api
+COPY --from=builder /app/target/release/darb-api /app/corssa-api
 CMD ["/app/corssa-api"]
